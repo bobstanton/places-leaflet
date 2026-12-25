@@ -1,3 +1,5 @@
+import { isRecord } from "places-shared/utils";
+
 export interface TileFailureReport {
   host: string;
   status?: number;
@@ -77,7 +79,7 @@ export function describeTileFailure(report: TileFailureReport): string {
   const where = report.host ? ` from ${report.host}` : '';
 
   if (report.status === 404) {
-    return `No map tiles loaded${where}. The server returned 404 (not found), so the tile source probably does not cover this area or zoom level.`;
+    return `No map tiles loaded${where}. The tile source returned 404 (not found) for this area and zoom level.`;
   }
 
   if (report.status === 401 || report.status === 403) {
@@ -100,13 +102,5 @@ function tileHost(url: string): string {
 }
 
 function tileStatus(error: unknown): number | undefined {
-  const reported = (error as { status?: unknown } | undefined)?.status;
-
-  if (typeof reported === 'number') return reported;
-
-  // Obsidian's requestUrl rejects with "Request failed, status 404".
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  const match = message.match(/\bstatus[:\s]+(\d{3})\b/i);
-
-  return match ? Number(match[1]) : undefined;
+  return isRecord(error) && typeof error.status === 'number' ? error.status : undefined;
 }

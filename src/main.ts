@@ -1,20 +1,20 @@
 import { App, Plugin } from "obsidian";
 import { IPlaceExtensionSettings, IPlacesExtensionHostSettings } from "places-shared/settings";
 import { IPlacePluginExtension, IPlacePluginExtensionExports, registerPlaceExtensionLifecycle, PLACES_EXTENSION_API_VERSION, type ExtensionSettingsGroup } from "places-shared/obsidian/services";
-import { scalarToString, Utilities, configureRequestLogging } from "places-shared/utils";
+import { scalarToString, configureRequestLogging } from "places-shared/utils";
 import { LeafletMapBlockProcessor } from "./LeafletMapBlockProcessor";
 import { DEFAULT_LEAFLET_TILE_STYLE, LEAFLET_TILE_STYLES } from "./TileLayerStyles";
 import "./styles.css";
 import "places-shared/error-styles.css";
 
 export default class LeafletPluginExtension extends Plugin implements IPlacePluginExtension {
-  onload() {
+  readonly settingsDefaults = DEFAULT_SETTINGS;
+  override onload() {
     registerPlaceExtensionLifecycle(this);
   }
 
   getPlaceExports(app: App, extensionSettings: IPlaceExtensionSettings, mainSettings: IPlacesExtensionHostSettings): IPlacePluginExtensionExports {
     configureRequestLogging(mainSettings.developerMode);
-    Utilities.applyDefaults(extensionSettings, DEFAULT_SETTINGS);
 
     const userAgent = `${this.manifest.id}/${this.manifest.version} (+${this.manifest.authorUrl ?? 'https://obsidian.md'})`;
     const mapBlockProcessor = new LeafletMapBlockProcessor(app, extensionSettings, mainSettings.units, mainSettings.developerMode, userAgent);
@@ -40,12 +40,13 @@ export default class LeafletPluginExtension extends Plugin implements IPlacePlug
   private settingsGroup(settings: IPlaceExtensionSettings): ExtensionSettingsGroup {
     return {
       heading: "Leaflet map",
+      icon: "leaf",
       displayValue: () => settings.defaultStyle === "custom" ? "Custom tiles" : (LEAFLET_TILE_STYLES[settings.defaultStyle]?.name ?? "OpenStreetMap"),
-      reloadOn: ["defaultStyle"],
+      reloadOn: ["defaultStyle", "tileLayerUrl", "tileLayerAttribution"],
       items: [
         {
           name: "Default map style",
-          desc: "Predefined tile layer or custom tile settings.",
+          desc: "Base layer for new maps.",
           control: {
             type: "dropdown",
             key: "defaultStyle",
@@ -54,7 +55,7 @@ export default class LeafletPluginExtension extends Plugin implements IPlacePlug
         },
         {
           name: "XYZ raster tile provider URL",
-          desc: "URL template for tiles. Use {z}/{x}/{y} for zoom/coordinates. For subdomains, use {s}. Example: https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+          desc: "Supports {z}, {x}, {y}, and {s}.",
           visible: () => settings.defaultStyle === "custom",
           control: { type: "text", key: "tileLayerUrl" },
         },

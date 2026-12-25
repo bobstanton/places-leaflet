@@ -19,10 +19,7 @@ export class GradientPolyline extends Polyline {
     super(latlngs, options);
   }
 
-  _projectLatlngs(latlngs: LatLng[][], rings: Point[][], bounds: Bounds): void {
-    const crs = this._map.options.crs!;
-    const zoom = this._map.getZoom();
-    const origin = this._map.getPixelOrigin();
+  override _projectLatlngs(latlngs: LatLng[][], rings: Point[][], bounds: Bounds): void {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     let previous: LatLng | undefined;
     let projected: Point;
@@ -34,9 +31,7 @@ export class GradientPolyline extends Polyline {
         const coordinate = segment[i];
 
         if (!previous || coordinate.lat !== previous.lat || coordinate.lng !== previous.lng) {
-          projected = crs.latLngToPoint(coordinate, zoom);
-          projected.x = Math.round(projected.x) - origin.x;
-          projected.y = Math.round(projected.y) - origin.y;
+          projected = this._renderer._latLngToLayerPoint(coordinate);
           if (projected.x < minX) minX = projected.x;
           if (projected.y < minY) minY = projected.y;
           if (projected.x > maxX) maxX = projected.x;
@@ -56,7 +51,7 @@ export class GradientPolyline extends Polyline {
     }
   }
 
-  _update(): void {
+  override _update(): void {
     if (!this._map) return;
     const state = this as unknown as PolylineProjection;
     const rings = state._rings;
@@ -70,7 +65,7 @@ export class GradientPolyline extends Polyline {
         const ring = rings[i];
 
         if (ring.length === 2) {
-          const segment = this.options.noClip ? ring : LineUtil.clipSegment(ring[0], ring[1], state._renderer._bounds, false, true);
+          const segment = LineUtil.clipSegment(ring[0], ring[1], state._renderer._bounds);
 
           if (segment) {
             parts.push(segment);
@@ -96,60 +91,37 @@ export class GradientPolyline extends Polyline {
     this._updatePath();
   }
 
-  _updatePath(): void {
+  override _updatePath(): void {
     const state = this as unknown as PolylineProjection;
 
-    if (!this.options.fill) {
-      const { _drawing, _ctx: ctx } = state._renderer;
+    const { _drawing, _ctx: ctx } = state._renderer;
 
-      if (!_drawing || !this.options.stroke || this.options.weight === 0) return;
-      const options = this.options as PolylineOptions & { _dashArray?: number[] };
+    if (!_drawing || !this.options.stroke || this.options.weight === 0) return;
+    const options = this.options;
 
-      ctx.lineDashOffset = Number(options.dashOffset ?? 0);
-      ctx.setLineDash(options._dashArray ?? []);
-      ctx.globalAlpha = options.opacity!;
-      ctx.lineWidth = options.weight!;
-      ctx.lineCap = options.lineCap as CanvasLineCap;
-      ctx.lineJoin = options.lineJoin as CanvasLineJoin;
-      let firstPart = 0;
+    ctx.lineDashOffset = Number(options.dashOffset ?? 0);
+    ctx.setLineDash(this._dashArray ?? []);
+    ctx.globalAlpha = options.opacity!;
+    ctx.lineWidth = options.weight!;
+    ctx.lineCap = options.lineCap;
+    ctx.lineJoin = options.lineJoin;
+    let firstPart = 0;
 
-      for (let stroke = 0; stroke < this.strokeEnds.length; stroke++) {
-        ctx.beginPath();
-        const end = this.strokeEnds[stroke];
+    for (let stroke = 0; stroke < this.strokeEnds.length; stroke++) {
+      ctx.beginPath();
+      const end = this.strokeEnds[stroke];
 
-        for (let index = firstPart; index < end; index++) {
-          const part = state._parts[index];
+      for (let index = firstPart; index < end; index++) {
+        const part = state._parts[index];
 
-          if (!part.length) continue;
-          ctx.moveTo(part[0].x, part[0].y);
-          for (let i = 1; i < part.length; i++) ctx.lineTo(part[i].x, part[i].y);
-        }
-
-        ctx.strokeStyle = this.strokeColors[stroke];
-        ctx.stroke();
-        firstPart = end;
+        if (!part.length) continue;
+        ctx.moveTo(part[0].x, part[0].y);
+        for (let i = 1; i < part.length; i++) ctx.lineTo(part[i].x, part[i].y);
       }
 
-      return;
-    }
-
-    const parts = state._parts;
-    const color = this.options.color;
-
-    try {
-      let firstPart = 0;
-
-      for (let stroke = 0; stroke < this.strokeEnds.length; stroke++) {
-        const end = this.strokeEnds[stroke];
-
-        state._parts = parts.slice(firstPart, end);
-        this.options.color = this.strokeColors[stroke];
-        state._renderer._updatePoly(this);
-        firstPart = end;
-      }
-    } finally {
-      state._parts = parts;
-      this.options.color = color;
+      ctx.strokeStyle = this.strokeColors[stroke];
+      ctx.stroke();
+      firstPart = end;
     }
   }
 }

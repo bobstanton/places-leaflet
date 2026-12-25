@@ -8,10 +8,8 @@ interface CanvasLayout {
   _update(): void;
 }
 
-// Leaflet 2 alpha resizes after drawing on moveend. Assigning the bitmap size
-// clears that drawing even when the dimensions have not changed.
 export class TrackCanvas extends Canvas {
-  _resizeContainer(): Point {
+  override _resizeContainer(): Point {
     const state = this as unknown as CanvasLayout;
     const size = (Renderer.prototype as unknown as CanvasLayout)._resizeContainer.call(this);
     const scale = window.devicePixelRatio;

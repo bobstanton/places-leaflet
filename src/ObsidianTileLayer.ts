@@ -2,9 +2,13 @@ import { loggedRequestUrl as requestUrl } from "places-shared/utils";
 import { TileLayer } from 'leaflet';
 import type { Coords, DoneCallback, TileLayerOptions } from 'leaflet';
 import { TileCache, type TileCacheFetchResult } from "places-shared/obsidian/map";
+import { runWithServerPolicy, formatProviderApiError, type ServerRequestPolicy } from 'places-shared/services';
 
-interface ObsidianTileLayerOptions extends TileLayerOptions {
+export interface ObsidianTileLayerOptions extends TileLayerOptions {
   cacheProviderId?: string;
+  cacheMode?: 'default' | 'bypass';
+  allowStale?: boolean;
+  requestPolicy?: ServerRequestPolicy;
   userAgent?: string;
   onTileSuccess?: () => void;
   onTileFailure?: (url: string, error: unknown) => void;
@@ -12,7 +16,7 @@ interface ObsidianTileLayerOptions extends TileLayerOptions {
 
 // Electron app:// requests omit Referer. Mobile requestUrl needs an application
 // User-Agent to avoid OpenStreetMap returning an access-blocked image with HTTP 200.
-export class ObsidianTileLayer extends TileLayer {
+export class ObsidianTileLayer extends TileLayer<ObsidianTileLayerOptions> {
   private cacheProviderId: string | undefined;
   private userAgent: string | undefined;
   private onTileSuccess: (() => void) | undefined;
@@ -26,7 +30,7 @@ export class ObsidianTileLayer extends TileLayer {
     this.onTileFailure = options?.onTileFailure;
   }
 
-  protected override createTile(coords: Coords, done: DoneCallback): HTMLElement {
+  override createTile(coords: Coords, done: DoneCallback): HTMLElement {
     const tile = createEl('img');
 
     tile.alt = '';
@@ -66,13 +70,19 @@ export class ObsidianTileLayer extends TileLayer {
 
   private fetchTile(url: string): Promise<TileCacheFetchResult> {
     const fetcher = async () => {
-      const response = await requestUrl({
+      const send = () => requestUrl({
         url,
+        throw: false,
         headers: {
           'Referer': 'https://obsidian.md/',
+          ...(this.options.cacheMode === 'bypass' ? { 'Cache-Control': 'no-cache, no-store' } : {}),
           ...(this.userAgent ? { 'User-Agent': this.userAgent } : {}),
         },
       });
+      const policy = this.options.requestPolicy;
+      const response = policy ? await runWithServerPolicy(policy, send) : await send();
+
+      if (response.status >= 400) throw Object.assign(new Error(formatProviderApiError({ provider: policy?.label ?? this.cacheProviderId ?? 'Map provider', operation: 'tile', status: response.status, text: response.text })), { status: response.status });
 
       return {
         arrayBuffer: response.arrayBuffer,
@@ -80,6 +90,6 @@ export class ObsidianTileLayer extends TileLayer {
       };
     };
 
-    return TileCache.getOrFetch(url, fetcher, this.cacheProviderId);
+    return TileCache.getOrFetch(url, fetcher, this.cacheProviderId, undefined, { bypass: this.options.cacheMode === 'bypass', allowStale: this.options.allowStale, requestPolicy: this.options.requestPolicy });
   }
 }

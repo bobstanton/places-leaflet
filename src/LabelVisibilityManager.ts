@@ -1,13 +1,11 @@
+import type { Map as LeafletMap, Marker } from 'leaflet';
+
 export interface MarkerInfo {
-  marker: unknown;
+  marker: Pick<Marker, 'getLatLng'>;
   labelElement: HTMLElement | null;
   // Same semantics as the vector layers' symbol-sort-key: lower is placed first and wins label collisions.
   labelSortKey?: number;
-}
-
-export interface MapInstance {
-  on(event: string, handler: () => void): void;
-  off(event: string, handler: () => void): void;
+  measureLabel?: boolean;
 }
 
 export class LabelVisibilityManager {
@@ -27,9 +25,16 @@ export class LabelVisibilityManager {
     labelElement.toggleClass(this.HIDDEN_CLASS, !visible);
   }
 
-  private static updateLabelVisibilityCore<T extends MarkerInfo>(markers: T[], getMarkerPosition: (marker: T) => { x: number; y: number } | null): void {
-    const cellW = this.LABEL_PADDING;
-    const cellH = this.LABEL_HEIGHT_THRESHOLD;
+  static updateLabelsOnce(markers: MarkerInfo[], getMarkerPosition: (marker: MarkerInfo) => { x: number; y: number } | null): void {
+    let cellW = this.LABEL_PADDING;
+    let cellH = this.LABEL_HEIGHT_THRESHOLD;
+
+    for (const { measureLabel, labelElement } of markers) {
+      if (!measureLabel || !labelElement) continue;
+      cellW = Math.max(cellW, labelElement.offsetWidth + 8);
+      cellH = Math.max(cellH, labelElement.offsetHeight + 4);
+    }
+
     const grid = new Map<number, Array<{ x: number; y: number }>>();
 
     const toKey = (cx: number, cy: number) => cx * 10000 + cy;
@@ -80,7 +85,7 @@ export class LabelVisibilityManager {
     }
   }
 
-  static setupLabelVisibility<T extends MarkerInfo>(map: MapInstance, markers: T[], getMarkerPosition: (marker: T) => { x: number; y: number } | null): () => void {
+  static setupLabelVisibility(map: LeafletMap, markers: MarkerInfo[], getMarkerPosition: (marker: MarkerInfo) => { x: number; y: number } | null): () => void {
     let rafId = 0;
     let initialTimeoutId = 0;
 
@@ -88,20 +93,20 @@ export class LabelVisibilityManager {
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        this.updateLabelVisibilityCore(markers, getMarkerPosition);
+        this.updateLabelsOnce(markers, getMarkerPosition);
       });
     };
 
-    map.on('zoomend', scheduleUpdate);
+    map.on('zoomend tooltipopen tooltipclose', scheduleUpdate);
     map.on('moveend', scheduleUpdate);
 
     initialTimeoutId = window.setTimeout(() => {
       initialTimeoutId = 0;
-      this.updateLabelVisibilityCore(markers, getMarkerPosition);
+      this.updateLabelsOnce(markers, getMarkerPosition);
     }, 100);
 
     return () => {
-      map.off('zoomend', scheduleUpdate);
+      map.off('zoomend tooltipopen tooltipclose', scheduleUpdate);
       map.off('moveend', scheduleUpdate);
 
       if (initialTimeoutId) {
@@ -116,37 +121,11 @@ export class LabelVisibilityManager {
     };
   }
 
-  static updateLabelsOnce<T extends MarkerInfo>(markers: T[], getMarkerPosition: (marker: T) => { x: number; y: number } | null): void {
-    this.updateLabelVisibilityCore(markers, getMarkerPosition);
-  }
+  static createLeafletPositionGetter(map: LeafletMap) {
+    return ({ marker }: MarkerInfo) => {
+      const coordinate = marker.getLatLng();
 
-  private static createPositionGetter(mapInstance: unknown, coordMethod: string, projectMethod: string) {
-    return (markerInfo: { marker: unknown }) => {
-      try {
-        if (!mapInstance || typeof mapInstance !== 'object') return null;
-        const map = mapInstance as Record<string, unknown>;
-        const marker = markerInfo.marker as Record<string, unknown>;
-
-        if (typeof marker[coordMethod] !== 'function') return null;
-        const coord = (marker[coordMethod] as () => unknown)();
-
-        if (typeof map.getBounds !== 'function') return null;
-        const bounds = (map.getBounds as () => Record<string, unknown>)();
-
-        if (typeof bounds.contains !== 'function') return null;
-        if (!(bounds.contains as (c: unknown) => boolean)(coord)) return null;
-
-        if (typeof map[projectMethod] !== 'function') return null;
-        const point = (map[projectMethod] as (c: unknown) => { x: number; y: number })(coord);
-
-        return { x: point.x, y: point.y };
-      } catch {
-        return null;
-      }
+      return map.getBounds().contains(coordinate) ? map.latLngToContainerPoint(coordinate) : null;
     };
-  }
-
-  static createLeafletPositionGetter(leafletMap: unknown) {
-    return this.createPositionGetter(leafletMap, 'getLatLng', 'latLngToContainerPoint');
   }
 }

@@ -1,18 +1,24 @@
-import { CircleMarker, LayerGroup, Marker, Path, Point, type Layer, type LeafletMouseEvent, type Map as LeafletMap } from 'leaflet';
+import { CircleMarker, LayerGroup, Marker, Path, Point, type Layer, type LeafletPointerEvent, type Map as LeafletMap } from 'leaflet';
 import { createMapHit, createOverlayPointHit, orderMapHits, type MapHit, type MapHitKind } from "places-shared/map";
 import type { MapPlace } from "places-shared/overlay";
 import type * as GeoJson from 'geojson';
 
 export interface LeafletHitTarget {
+  hit?: MapHit;
   place?: MapPlace;
   feature?: GeoJson.Feature;
   sourcePath?: string;
 }
 
 interface Registration {
+  dispose: () => void;
   layer: Layer;
   kind: MapHitKind;
   resolve: (leaf: Layer) => LeafletHitTarget | undefined;
+}
+
+function isCircleMarker(layer: Layer): layer is CircleMarker {
+  return layer instanceof CircleMarker;
 }
 
 const PATH_TOLERANCE_PX = 5;
@@ -23,14 +29,10 @@ interface PathHitTest {
 
 export class LeafletHitRegistry {
   private readonly registrations = new WeakMap<LeafletMap, Set<Registration>>();
-  private readonly proximitySources = new WeakMap<LeafletMap, (event: LeafletMouseEvent) => MapPlace[]>();
+  private readonly proximitySources = new WeakMap<LeafletMap, (event: LeafletPointerEvent) => MapPlace[]>();
 
-  setProximitySource(map: LeafletMap, resolve: (event: LeafletMouseEvent) => MapPlace[]): void {
+  setProximitySource(map: LeafletMap, resolve: (event: LeafletPointerEvent) => MapPlace[]): void {
     this.proximitySources.set(map, resolve);
-  }
-
-  clearProximitySource(map: LeafletMap): void {
-    this.proximitySources.delete(map);
   }
 
   register(map: LeafletMap, layer: Layer, kind: MapHitKind, resolve: (leaf: Layer) => LeafletHitTarget | undefined): void {
@@ -41,13 +43,24 @@ export class LeafletHitRegistry {
       this.registrations.set(map, entries);
     }
 
-    const registration: Registration = { layer, kind, resolve };
+    const activate = () => { entries.add(registration); };
+    const deactivate = () => { entries.delete(registration); };
+    const registration: Registration = { layer, kind, resolve, dispose: () => {
+      deactivate(); layer.off('add', activate); layer.off('remove', deactivate);
+    } };
 
-    entries.add(registration);
-    layer.once('remove', () => entries.delete(registration));
+    activate();
+    layer.on('add', activate);
+    layer.on('remove', deactivate);
   }
 
-  collect(map: LeafletMap, event: LeafletMouseEvent): MapHit[] {
+  unregister(map: LeafletMap, layer: Layer): void {
+    const leaves = new Set([layer, ...leavesOf(layer)]);
+
+    for (const registration of this.registrations.get(map) ?? []) if (leaves.has(registration.layer)) registration.dispose();
+  }
+
+  collect(map: LeafletMap, event: LeafletPointerEvent): MapHit[] {
     const hits: MapHit[] = [];
     let order = 0;
 
@@ -72,9 +85,9 @@ export class LeafletHitRegistry {
 
         if (!target) continue;
 
-        const hit = target.feature
+        const hit = target.hit ?? (target.feature
           ? createOverlayPointHit(target.feature, order, target.sourcePath)
-          : target.place && createMapHit(registration.kind, target.place, order);
+          : target.place && createMapHit(registration.kind, target.place, order));
 
         if (hit) {
           hits.push(hit);
@@ -92,12 +105,12 @@ function leavesOf(layer: Layer): Layer[] {
 
   const leaves: Layer[] = [];
 
-  layer.eachLayer(child => leaves.push(...leavesOf(child)));
+  layer.eachLayer((child: Layer) => leaves.push(...leavesOf(child)));
 
   return leaves;
 }
 
-function containsPoint(map: LeafletMap, layer: Layer, event: LeafletMouseEvent): boolean {
+function containsPoint(map: LeafletMap, layer: Layer, event: LeafletPointerEvent): boolean {
   if (layer instanceof Marker) {
     const element = layer.getElement();
 
@@ -110,7 +123,7 @@ function containsPoint(map: LeafletMap, layer: Layer, event: LeafletMouseEvent):
     return clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom;
   }
 
-  if (layer instanceof CircleMarker) {
+  if (isCircleMarker(layer)) {
     const point = event.containerPoint;
 
     if (!point) return false;

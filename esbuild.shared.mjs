@@ -46,6 +46,24 @@ export const broadDataUrlImageLoader = {
 export const renameBundledCssPlugin = {
   name: "rename-bundled-css",
   setup(build) {
+    build.onLoad({ filter: /[\\/](leaflet|maplibre-gl|maptiler-sdk|radar-maps)\.css$/ }, async ({ path }) => {
+      let css = (await fs.readFile(path, "utf8"))
+        .replace(/\.(?:maplibregl|leaflet)-pseudo-fullscreen\s*\{[^{}]*\}/g, "");
+
+      const leaflet = path.endsWith("leaflet.css");
+      if (leaflet) {
+        css = css.replace(/\.leaflet-top:has\(\.leaflet-control-layers-expanded\),\s*\.leaflet-bottom:has\(\.leaflet-control-layers-expanded\)\s*\{[^{}]*\}/g, "");
+      }
+
+      const scope = leaflet ? ".leaflet-map.leaflet-container" : ".maplibregl-map";
+      css = css.replace(/(?<=[{}]|^)([^{}]+)\{([^{}]*!important[^{}]*)\}/g, (_, selectors, declarations) => {
+        const scoped = selectors.split(",").map(selector => scope + " " + selector.trim().replace(/^\.leaflet-container\s+/, ""));
+        return scoped.join(",") + "{" + declarations.replace(/\s*!important/g, "") + "}";
+      });
+
+      return { contents: css, loader: "css" };
+    });
+    if (build.initialOptions.write === false) return;
     build.onEnd(async () => {
       try {
         await fs.rename(join(process.cwd(), "main.css"), join(process.cwd(), "styles.css"));
