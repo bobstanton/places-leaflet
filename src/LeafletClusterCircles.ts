@@ -12,7 +12,7 @@ export class LeafletClusterCircles {
   private active = false;
   private readonly redraw = () => { if (this.active) this.draw(); };
 
-  constructor(private readonly map: LeafletMap, private readonly clusterRadius = 50, private readonly createIndividual?: (index: number) => Marker) {
+  constructor(private readonly map: LeafletMap, private readonly clusterRadius = 50) {
     map.on('moveend', this.redraw);
   }
 
@@ -37,8 +37,7 @@ export class LeafletClusterCircles {
     this.clear();
 
     for (const cluster of this.computeClusters()) {
-      const clusterMarker = cluster.markerIndices.length === 1 && this.createIndividual
-        ? this.createIndividual(cluster.markerIndices[0]) : this.createClusterMarker(cluster);
+      const clusterMarker = this.createClusterMarker(cluster);
 
       clusterMarker.addTo(this.map);
       this.clusterMarkers.push(clusterMarker);

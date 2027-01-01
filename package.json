@@ -1,10 +1,9 @@
 {
   "name": "places-leaflet",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Map provider for Places using Leaflet, with raster maps, custom tile layers, markers, tracks, and overlays.",
   "main": "main.js",
   "scripts": {
-    "lint": "eslint src package.json manifest.json versions.json",
     "rename": "node -e \"require('fs').rename('main.css', 'styles.css', () => { })\"",
     "dev": "node esbuild.config.mjs && npm run rename",
     "build": "npm run typecheck && npm run bundle",
@@ -18,27 +17,18 @@
   "author": "Bob Stanton",
   "license": "AGPL-3.0-only",
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@eslint/json": "^2.1.2",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/parser": "^8.77.0",
     "esbuild": "^0.28.2",
-    "eslint": "^10.17.0",
-    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "1.16.0",
     "tslib": "2.9.1",
-    "typescript": "6.0.3",
-    "typescript-eslint": "^8.77.0"
+    "typescript": "6.0.3"
   },
   "dependencies": {
     "leaflet": "2.0.0-beta.6",
-    "places-shared": "git+https://github.com/bobstanton/places-shared.git#0.0.3"
+    "places-shared": "git+https://github.com/bobstanton/places-shared.git#0.0.4"
   },
   "overrides": {
-    "eslint-plugin-n": {
-      "minimatch": "11.0.13"
-    },
     "typescript": "6.0.3",
     "obsidian": "1.16.0",
     "@codemirror/state": "6.7.6",

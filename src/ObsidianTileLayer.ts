@@ -1,4 +1,5 @@
 import { loggedRequestUrl as requestUrl } from "places-shared/utils";
+import { recolorRasterTile, type RasterPalette } from 'places-shared/overlay';
 import { TileLayer } from 'leaflet';
 import type { Coords, DoneCallback, TileLayerOptions } from 'leaflet';
 import { TileCache, type TileCacheFetchResult } from "places-shared/obsidian/map";
@@ -6,6 +7,8 @@ import { runWithServerPolicy, formatProviderApiError, type ServerRequestPolicy }
 
 export interface ObsidianTileLayerOptions extends TileLayerOptions {
   cacheProviderId?: string;
+  palette?: RasterPalette;
+  resampling?: 'nearest' | 'linear';
   cacheMode?: 'default' | 'bypass';
   allowStale?: boolean;
   requestPolicy?: ServerRequestPolicy;
@@ -34,12 +37,14 @@ export class ObsidianTileLayer extends TileLayer<ObsidianTileLayerOptions> {
     const tile = createEl('img');
 
     tile.alt = '';
+    if (this.options.resampling === 'nearest') tile.classList.add('places-tile-pixelated');
 
     const url = this.getTileUrl(coords);
 
     this.fetchTile(url)
-      .then(response => {
-        const blob = new Blob([response.arrayBuffer], { type: response.contentType || 'image/png' });
+      .then(async response => {
+        const bytes = this.options.palette ? await recolorRasterTile(response.arrayBuffer, this.options.palette) : response.arrayBuffer;
+        const blob = new Blob([bytes], { type: response.contentType || 'image/png' });
         const objectUrl = URL.createObjectURL(blob);
 
         tile.addEventListener('load', () => {
@@ -85,6 +90,7 @@ export class ObsidianTileLayer extends TileLayer<ObsidianTileLayerOptions> {
       if (response.status >= 400) throw Object.assign(new Error(formatProviderApiError({ provider: policy?.label ?? this.cacheProviderId ?? 'Map provider', operation: 'tile', status: response.status, text: response.text })), { status: response.status });
 
       return {
+        headers: response.headers,
         arrayBuffer: response.arrayBuffer,
         contentType: response.headers['content-type'] || 'image/png',
       };

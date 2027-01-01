@@ -23,8 +23,8 @@ function isCircleMarker(layer: Layer): layer is CircleMarker {
 
 const PATH_TOLERANCE_PX = 5;
 
-interface PathHitTest {
-  _containsPoint(point: Point, closed?: boolean): boolean;
+function supportsHitTest(layer: object): layer is { _containsPoint(point: Point): boolean } {
+  return '_containsPoint' in layer && typeof layer._containsPoint === 'function';
 }
 
 export class LeafletHitRegistry {
@@ -134,9 +134,7 @@ function containsPoint(map: LeafletMap, layer: Layer, event: LeafletPointerEvent
   }
 
   if (layer instanceof Path) {
-    const path = layer as unknown as Partial<PathHitTest>;
-
-    if (typeof path._containsPoint !== 'function') return false;
+    if (!supportsHitTest(layer)) return false;
 
     const point = event.layerPoint;
 
@@ -149,7 +147,7 @@ function containsPoint(map: LeafletMap, layer: Layer, event: LeafletPointerEvent
       new Point(point.x, point.y + PATH_TOLERANCE_PX),
     ];
 
-    return probes.some(probe => path._containsPoint!(probe));
+    return probes.some(probe => layer._containsPoint(probe));
   }
 
   return false;

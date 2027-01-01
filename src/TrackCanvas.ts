@@ -1,27 +1,18 @@
-import { Canvas, Renderer, type Bounds, type Point } from 'leaflet';
-
-interface CanvasLayout {
-  _container: HTMLCanvasElement;
-  _bounds?: Bounds;
-  _ctxScale: number;
-  _resizeContainer(): Point;
-  _update(): void;
-}
+import { Canvas, Renderer, type Point } from 'leaflet';
 
 export class TrackCanvas extends Canvas {
   override _resizeContainer(): Point {
-    const state = this as unknown as CanvasLayout;
-    const size = (Renderer.prototype as unknown as CanvasLayout)._resizeContainer.call(this);
-    const scale = window.devicePixelRatio;
+    const size = Renderer.prototype._resizeContainer.call(this);
+    const scale = this._container.ownerDocument.defaultView?.devicePixelRatio ?? 1;
     const width = Math.floor(scale * size.x), height = Math.floor(scale * size.y);
-    const changed = state._container.width !== width || state._container.height !== height;
+    const changed = this._container.width !== width || this._container.height !== height;
 
-    state._ctxScale = scale;
+    this._ctxScale = scale;
 
     if (changed) {
-      state._container.width = width;
-      state._container.height = height;
-      if (state._bounds) state._update();
+      this._container.width = width;
+      this._container.height = height;
+      if (this._bounds) this._update();
     }
 
     return size;

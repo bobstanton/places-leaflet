@@ -5,7 +5,6 @@ import { scalarToString, configureRequestLogging } from "places-shared/utils";
 import { LeafletMapBlockProcessor } from "./LeafletMapBlockProcessor";
 import { DEFAULT_LEAFLET_TILE_STYLE, LEAFLET_TILE_STYLES } from "./TileLayerStyles";
 import "./styles.css";
-import "places-shared/error-styles.css";
 
 export default class LeafletPluginExtension extends Plugin implements IPlacePluginExtension {
   readonly settingsDefaults = DEFAULT_SETTINGS;
@@ -42,7 +41,8 @@ export default class LeafletPluginExtension extends Plugin implements IPlacePlug
       heading: "Leaflet map",
       icon: "leaf",
       displayValue: () => settings.defaultStyle === "custom" ? "Custom tiles" : (LEAFLET_TILE_STYLES[settings.defaultStyle]?.name ?? "OpenStreetMap"),
-      reloadOn: ["defaultStyle", "tileLayerUrl", "tileLayerAttribution"],
+      getValue: key => key === "retina" ? settings[key] === "true" : settings[key],
+      reloadOn: ["defaultStyle", "tileLayerUrl", "tileLayerAttribution", "retina"],
       items: [
         {
           name: "Default map style",
@@ -63,6 +63,12 @@ export default class LeafletPluginExtension extends Plugin implements IPlacePlug
           name: "Raster tile provider attribution",
           visible: () => settings.defaultStyle === "custom",
           control: { type: "text", key: "tileLayerAttribution" },
+        },
+        {
+          name: "High-resolution tiles",
+          desc: "Request four tiles per map tile on high-density screens.",
+          visible: () => settings.defaultStyle === "custom",
+          control: { type: "toggle", key: "retina" },
         },
       ],
       setValue: (key, value) => {

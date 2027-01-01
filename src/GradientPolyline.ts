@@ -1,15 +1,4 @@
-import { LineUtil, Polyline, type Bounds, type LatLng, type LatLngExpression, type Point, type PolylineOptions } from 'leaflet';
-
-interface PolylineProjection {
-  _rings: Point[][];
-  _parts: Point[][];
-  _pxBounds?: Bounds;
-  _clipPoints(): void;
-  _simplifyPoints(): void;
-  _renderer: { _bounds: Bounds; _drawing: boolean; _ctx: CanvasRenderingContext2D; _updatePoly(layer: Polyline): void };
-}
-
-const projection = Polyline.prototype as unknown as PolylineProjection;
+import { Canvas, LineUtil, Polyline, type Bounds, type LatLng, type LatLngExpression, type Point, type PolylineOptions } from 'leaflet';
 
 export class GradientPolyline extends Polyline {
   private strokeEnds: number[] = [];
@@ -53,19 +42,18 @@ export class GradientPolyline extends Polyline {
 
   override _update(): void {
     if (!this._map) return;
-    const state = this as unknown as PolylineProjection;
-    const rings = state._rings;
+    const rings = this._rings;
     const parts: Point[][] = [];
 
     this.strokeEnds = [];
     this.strokeColors = [];
 
-    if (state._pxBounds?.intersects(state._renderer._bounds)) {
+    if (this._pxBounds?.intersects(this._renderer._bounds)) {
       for (let i = 0; i < rings.length; i++) {
         const ring = rings[i];
 
         if (ring.length === 2) {
-          const segment = LineUtil.clipSegment(ring[0], ring[1], state._renderer._bounds);
+          const segment = LineUtil.clipSegment(ring[0], ring[1], this._renderer._bounds);
 
           if (segment) {
             parts.push(segment);
@@ -73,12 +61,12 @@ export class GradientPolyline extends Polyline {
             this.strokeColors.push(this.colors[i]);
           }
         } else {
-          state._rings = [ring];
-          projection._clipPoints.call(this);
-          projection._simplifyPoints.call(this);
+          this._rings = [ring];
+          super._clipPoints();
+          super._simplifyPoints();
 
-          if (state._parts.length) {
-            for (const part of state._parts) parts.push(part);
+          if (this._parts.length) {
+            for (const part of this._parts) parts.push(part);
             this.strokeEnds.push(parts.length);
             this.strokeColors.push(this.colors[i]);
           }
@@ -86,15 +74,15 @@ export class GradientPolyline extends Polyline {
       }
     }
 
-    state._rings = rings;
-    state._parts = parts;
+    this._rings = rings;
+    this._parts = parts;
     this._updatePath();
   }
 
   override _updatePath(): void {
-    const state = this as unknown as PolylineProjection;
 
-    const { _drawing, _ctx: ctx } = state._renderer;
+    if (!(this._renderer instanceof Canvas)) return;
+    const { _drawing, _ctx: ctx } = this._renderer;
 
     if (!_drawing || !this.options.stroke || this.options.weight === 0) return;
     const options = this.options;
@@ -112,7 +100,7 @@ export class GradientPolyline extends Polyline {
       const end = this.strokeEnds[stroke];
 
       for (let index = firstPart; index < end; index++) {
-        const part = state._parts[index];
+        const part = this._parts[index];
 
         if (!part.length) continue;
         ctx.moveTo(part[0].x, part[0].y);

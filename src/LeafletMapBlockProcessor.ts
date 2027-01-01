@@ -1,5 +1,6 @@
+import { leafletRasterGrid } from './RasterTileGrid';
 import { extendBoundsWithOverlays, calculateOverlayBounds } from './LeafletOverlayBounds';
-import { isRasterTileOverlay, rasterTileUrl, type MapOverlayCapabilities, type RasterTileOverlay } from 'places-shared/overlay';
+import { isRasterTileOverlay, type MapOverlayCapabilities, type RasterTileOverlay } from 'places-shared/overlay';
 import { openLocalFile } from "places-shared/obsidian/utils";
 import { runCooperativeWork } from "places-shared/utils";
 import { trackGradientWork, extractCoordinatesFromOverlayWork, resolveOverlayTrackDataWork } from "places-shared/track";
@@ -15,7 +16,7 @@ import { TrackRenderer, TrackRenderResult, TRACK_STYLE_DEFAULTS, PlaceTrackState
 import { MapPlace, parseMapPlaceProperty, isGeoJSONOverlay, isImageOverlay, extractOverlayPointFeatures, getGeoJsonFeatures, resolveOverlayRenderBand, type Overlay, type GeoJSONOverlay, type ImageOverlay as PlacesImageOverlay } from "places-shared/overlay";
 import { resolveOverlayPointIcon, createOverlayPointHit, createFeatureHit, overlayInspectionHits, orderMapHits, claimMapClick, hitPopupCoordinate, buildHitStackPopupContent, type MapHit, type MapHitKind, appendTrackInspectionSection, dispatchMapTrackSelection, selectFileTrackPoint, WAYPOINT_EMOJI_SIZE_PX, WAYPOINT_ICON_PROPERTY, attachMapSurfacePlumbing, withGuardedCamera, persistMapViewport, isNonInteractivePlace, ViewportClusteringManager, type ClusteringBounds } from "places-shared/map";
 import { TileFailureMonitor, describeTileFailure } from "./TileFailureMonitor";
-import { TrackDetailsPanel, bindTrackPositionMarker, configureMapContainer, applyMapCss, createMapContextMenu, setSearchResultMarkers, resolveOverlayPointSource, buildOverlayPointPopup } from "places-shared/obsidian/map";
+import { placePopupOptions, TrackDetailsPanel, bindTrackPositionMarker, configureMapContainer, applyMapCss, createMapContextMenu, setSearchResultMarkers, resolveOverlayPointSource, buildOverlayPointPopup } from "places-shared/obsidian/map";
 import { popupContentSignal, ownPopupContent, renderFeaturePopupContentAsync, renderPopupContentAsync } from "places-shared/obsidian/map";
 import { DEFAULT_ICON_IMAGE_QUALITY, DEFAULT_PICTURE_GLYPH, MARKER_PICTURE_ELEMENT, registerMarkerPictureElement, MarkerStyleService, buildPopupContent, buildWaypointPopupContent, buildGeocodingSearchPopupContent, buildGeoJsonFeaturePopupContent, buildOverlayPointPopupContent, createSourceLinkClickHandler, resolveMarkerClustering, classifyRouteOverlayFeature, type RouteOverlayFeatureMatch, getMapProviderState, setMapProviderState, clearMapProviderState, type MapProviderLifecycle, addSharedDebugOverlay, estimateInitialZoom, updateZoomContainerState, getZoomRangeClassNames, type ZoomRange, ensureMapSurfaceLifecycle, createMapCameraGuard, type MapCameraGuard } from "places-shared/map";
 import { IPlaceExtensionSettings, type MapPrepareTimings, type MapRenderRequest, type ResolvedMapConfig, type MetricWindow } from "places-shared/settings";
@@ -187,6 +188,7 @@ function clusteringMapAdapter(map: LeafletMap) {
 }
 
 interface LeafletMapState {
+  readonly engine: 'leaflet';
   controlHandle?: MapControlHandle;
   map: LeafletMap;
   clustering: LeafletClustering | null;
@@ -200,6 +202,16 @@ interface LeafletMapState {
   codeBlockOverlayLayers: Layer[];
   lifecycle: MapProviderLifecycle;
   devicePositionControl: ReturnType<typeof attachLeafletDevicePositionControl> | null;
+}
+
+function isLeafletState(state: ReturnType<typeof getMapProviderState>): state is LeafletMapState {
+  return state?.engine === 'leaflet' && !!state.lifecycle && 'map' in state && !!state.map;
+}
+
+export function getLeafletMapState(container: HTMLElement): LeafletMapState | undefined {
+  const state = getMapProviderState(container, LEAFLET_PROVIDER_STATE_ID);
+
+  return isLeafletState(state) ? state : undefined;
 }
 
 // Leaflet propagates a layer's contextmenu to the map with `propagatedFrom`.
@@ -402,7 +414,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
 
     component.register(() => {
       disposed = true;
-      const mapState = getMapProviderState<LeafletMapState>(mapContainerElement, LEAFLET_PROVIDER_STATE_ID);
+      const mapState = getLeafletMapState(mapContainerElement);
 
       mapState?.clustering?.manager.destroy();
       if (mapState) mapState.clustering = null;
@@ -451,6 +463,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
           title: 'Map tiles failed to load',
           message: `${describeTileFailure(report)} Tile source: ${tileConfig.url}`,
           className: 'tile-load-error',
+          retry: () => { tileLayer.redraw(); },
         });
       },
     });
@@ -462,6 +475,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
 
     const tileLayer = perf.measure('add-tile-layer', () => new ObsidianTileLayer(tileConfig.url, {
       maxZoom: tileConfig.maxZoom,
+      detectRetina: this.extensionSettings.defaultStyle === "custom" && this.extensionSettings.retina === "true",
       attribution: tileConfig.attribution,
       cacheProviderId: 'leaflet',
       ...(this.userAgent ? { userAgent: this.userAgent } : {}),
@@ -487,6 +501,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     const overlayPointFeatures = clusteringDecision.overlayPointFeatures.map(normalizeGeoJsonFeature);
 
     const mapState: LeafletMapState = {
+      engine: 'leaflet',
       map,
       clustering: null,
       markerLayer: null,
@@ -581,7 +596,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
         overlayLayers.push(...perf.measure('add-image-overlays', () => this.addImageOverlays(map, imageOverlayEntries), { overlays: imageOverlayEntries.length }));
       }
 
-      const currentMapState = getMapProviderState<LeafletMapState>(mapContainerElement, LEAFLET_PROVIDER_STATE_ID);
+      const currentMapState = getLeafletMapState(mapContainerElement);
 
       if (currentMapState) {
         currentMapState.codeBlockOverlayLayers = overlayLayers;
@@ -843,7 +858,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
       return marker;
     };
 
-    const clusterDisplay: ClusterDisplay = heatmap ?? new LeafletClusterCircles(map, 50, createMarker);
+    const clusterDisplay: ClusterDisplay = heatmap ?? new LeafletClusterCircles(map);
 
     clusterDisplay.setMarkerData(markerDataList);
 
@@ -876,7 +891,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
         return;
       }
 
-      const current = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+      const current = getLeafletMapState(container);
       const visibleTrackIds = new Set(visiblePlaceIds);
       const trackOnly = collectViewportTrackCandidates((current?.currentPlaces ?? places).filter(place => place.markerEnabled === false));
       const bounds = map.getBounds();
@@ -987,17 +1002,8 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     if (frequency > 0) {
       div.appendChild(this.createFrequencyPopup(frequency, contributingFiles));
     } else {
-      const onPlaceAction = settings.onPlaceAction;
       const popupContent = buildPopupContent({
-        icon: place.icon,
-        name: place.name,
-        subtitle: place.subtitle,
-        isLink: !!place.filePath,
-        linkPath: place.filePath,
-        onLinkClick: place.filePath ? (linkPath) => openLocalFile(this.app, linkPath) : undefined,
-        placeActions: place.actions,
-        onPlaceAction: onPlaceAction ? (actionId, state) => onPlaceAction(place, actionId, state) : undefined,
-        closePopup: () => map.closePopup(),
+        ...placePopupOptions(this.app, place, settings.onPlaceAction, () => map.closePopup()),
         debug: settings.popupDebug
           ? { fields: MarkerStyleService.styleMetadataEntries(place), filterRules: MarkerStyleService.explainPlaceMarkerFilter(place, settings.popupDebug.markerFilter) }
           : undefined
@@ -1064,7 +1070,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     let trackData = collectViewportTrackCandidates(candidatePlaces);
 
     const updateVisibleTracks = () => {
-      const current = getMapProviderState<LeafletMapState>(map.getContainer(), LEAFLET_PROVIDER_STATE_ID);
+      const current = getLeafletMapState(map.getContainer());
       const currentPlaces = current?.currentPlaces ?? places;
 
       settings = current?.settings ?? settings;
@@ -1464,7 +1470,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   private answerHitClick(map: LeafletMap, event: LeafletPointerEvent): void {
-    const actions = getMapProviderState<LeafletMapState>(map.getContainer(), LEAFLET_PROVIDER_STATE_ID)?.runtime.contextMenuActions ?? [];
+    const actions = getLeafletMapState(map.getContainer())?.runtime.contextMenuActions ?? [];
     const coordinate = { latitude: event.latlng.lat, longitude: event.latlng.lng };
     const hits = orderMapHits([...this.hitRegistry.collect(map, event), ...overlayInspectionHits(actions, coordinate, map.getZoom())]);
 
@@ -1595,7 +1601,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   // Instance fields would hand a click on one map the most recently rendered map's
   // `onPlaceAction`, inspection window, and details mode.
   private settingsFor(map: LeafletMap): CommonMapSettings | undefined {
-    return getMapProviderState<LeafletMapState>(map.getContainer(), LEAFLET_PROVIDER_STATE_ID)?.settings;
+    return getLeafletMapState(map.getContainer())?.settings;
   }
 
   private showTrackDetailsPanel(map: LeafletMap, place: MapPlace, coordinate: Coordinate, settings: CommonMapSettings): void {
@@ -1649,17 +1655,21 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
 
   private addRasterTileOverlays(map: LeafletMap, overlays: RasterTileOverlay[]): Layer[] {
     return overlays.map(overlay => {
+      const { getTileUrl, minNativeZoom, maxNativeZoom } = leafletRasterGrid(overlay);
       const layer = new ObsidianTileLayer(overlay.tiles[0], {
-        tileSize: overlay.tileSize, minNativeZoom: overlay.tileZoom?.minZoom,
-        maxNativeZoom: overlay.tileZoom?.maxZoom, maxZoom: 24,
+        tileSize: overlay.tileSize, minNativeZoom, maxNativeZoom, maxZoom: 24,
         opacity: overlay.style?.opacity ?? 1, attribution: overlay.attribution,
         ...overlayPaneOption(overlay),
+        palette: overlay.palette, resampling: overlay.resampling,
         cacheProviderId: overlay.tileProvider, cacheMode: overlay.cacheMode, allowStale: false, requestPolicy: overlay.requestPolicy,
-        onTileFailure: (_url, error) => map.getContainer().dispatchEvent(new CustomEvent('places-overlay-error', { detail: { source: overlay.source, message: String(error) } })),
+        onTileFailure: (_url, error) => map.getContainer().dispatchEvent(new CustomEvent('places-overlay-error', { detail: { source: overlay.source, message: String(error), retry: () => layer.redraw() } })),
         ...(overlay.coverage ? { bounds: new LatLngBounds([overlay.coverage[1], overlay.coverage[0]], [overlay.coverage[3], overlay.coverage[2]]) } : {}),
       });
 
-      layer.getTileUrl = coords => rasterTileUrl(overlay.tiles[Math.abs(coords.x + coords.y) % overlay.tiles.length], coords.x, coords.y, coords.z);
+      layer.on('remove', () => map.getContainer().dispatchEvent(new CustomEvent('places-overlay-error', {
+        detail: { source: overlay.source, cleared: true, message: '' },
+      })));
+      layer.getTileUrl = getTileUrl;
       this.overlayDefinitions.set(layer, overlay);
 
       return this.addZoomManagedLayer(map, layer, overlay.zoom);
@@ -1984,7 +1994,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
         adapter: createLeafletDebugOverlayAdapter(map), loadStartTime, style: request.config.style,
       } : undefined,
       container: mapContainerElement,
-      getRuntime: () => getMapProviderState<LeafletMapState>(mapContainerElement, LEAFLET_PROVIDER_STATE_ID)?.runtime ?? request.runtime,
+      getRuntime: () => getLeafletMapState(mapContainerElement)?.runtime ?? request.runtime,
       places,
       developerMode: this.developerMode,
       providerName: 'Leaflet',
@@ -2015,7 +2025,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   override getMapControlHandle(container: HTMLElement): MapControlHandle | null {
-    const mapState = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+    const mapState = getLeafletMapState(container);
 
     if (!mapState) return null;
     const { map } = mapState;
@@ -2095,7 +2105,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     applyFocusedClass();
     map.once('moveend', applyFocusedClass);
 
-    this.openPopupForPlace(map, container, place);
+    this.openPopupForPlace(map, place);
   }
 
   private clearPlaceHighlight(map: LeafletMap, container: HTMLElement): void {
@@ -2105,18 +2115,12 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     map.closePopup();
   }
 
-  private openPopupForPlace(map: LeafletMap, _mapContainerElement: HTMLElement, place: MapPlace): void {
+  private openPopupForPlace(map: LeafletMap, place: MapPlace): void {
     map.closePopup();
 
     const popupContent = place.metadata?.isWaypoint
       ? buildWaypointPopupContent({ place, units: this.units, onSourceLinkClick: path => openLocalFile(this.app, path) })
-      : buildPopupContent({
-        icon: place.icon,
-        name: place.name,
-        isLink: !!place.filePath,
-        linkPath: place.filePath,
-        onLinkClick: place.filePath ? (linkPath) => openLocalFile(this.app, linkPath) : undefined
-      });
+      : buildPopupContent(placePopupOptions(this.app, place, this.settingsFor(map)?.onPlaceAction, () => map.closePopup()));
 
     new Popup({
       offset: [0, -15],
@@ -2183,7 +2187,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   override getCurrentPlaces(container: HTMLElement): MapPlace[] | null {
-    const mapState = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+    const mapState = getLeafletMapState(container);
 
     if (!mapState) return null;
 
@@ -2210,7 +2214,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
     const result = await this.performMapDataUpdate(container, newPlaces, request, context);
 
     if (result.updated === false && result.status === 'requires-rebuild') {
-      const map = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID)?.map;
+      const map = getLeafletMapState(container)?.map;
 
       if (map?.getContainer()) persistMapViewport(map, request.runtime.source);
     }
@@ -2227,7 +2231,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
       places: newPlaces.length,
       overlays: runtime.overlays.length,
       trackDefaultVisibility: blockSettings.trackDefaultVisibility }, { enabled: this.developerMode });
-    const mapState = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+    const mapState = getLeafletMapState(container);
 
     if (!mapState) return Promise.resolve(this.declineUpdate('no map state found', perf));
 
@@ -2313,7 +2317,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   applyCamera(container: HTMLElement, camera: MapCameraIntent, request: MapRenderRequest): MapCameraApplyResult {
-    const mapState = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+    const mapState = getLeafletMapState(container);
     const map = mapState?.map;
 
     if (!map || !map.getContainer()) return { applied: false, reason: 'no map instance found' };
@@ -2352,7 +2356,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
 
     if (!nextVisibility) return;
     const visibleTracks = this.getVisibleTracks(map);
-    const manager = getMapProviderState<LeafletMapState>(map.getContainer(), LEAFLET_PROVIDER_STATE_ID)?.clustering?.manager;
+    const manager = getLeafletMapState(map.getContainer())?.clustering?.manager;
     let admitted: Set<string> | undefined;
 
     if (manager?.isClustering()) {
@@ -2408,7 +2412,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   private createOverlayPopup(map: LeafletMap, feature: GeoJson.Feature): HTMLElement {
-    const request = getMapProviderState<LeafletMapState>(map.getContainer(), LEAFLET_PROVIDER_STATE_ID)?.runtime;
+    const request = getLeafletMapState(map.getContainer())?.runtime;
     const { sourcePath, overlay } = resolveOverlayPointSource(feature.properties || {}, request?.overlays ?? []);
 
     return buildOverlayPointPopup({
@@ -2422,7 +2426,7 @@ export class LeafletMapBlockProcessor extends MapBlockProcessorBase {
   }
 
   setGeocodingSearchMarkers(places: MapPlace[], container: HTMLElement): void {
-    const mapState = getMapProviderState<LeafletMapState>(container, LEAFLET_PROVIDER_STATE_ID);
+    const mapState = getLeafletMapState(container);
 
     if (!mapState) return;
     const { map } = mapState;

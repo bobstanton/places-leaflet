@@ -2,33 +2,31 @@
   width: 100%;
 }
 
-
-
-.leaflet-marker-icon {
+.leaflet-map .leaflet-marker-icon:not(.places-waypoint-marker) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   line-height: 1;
 }
 
-.leaflet-marker-icon-label {
+.leaflet-map .leaflet-marker-icon-label {
   min-width: 80px;
 }
 
-.leaflet-popup-content {
+.leaflet-map .leaflet-popup-content {
   font-family: var(--font-interface);
   font-size: var(--font-ui-small);
   color: var(--text-normal);
 }
 
-.leaflet-popup-content .internal-link,
-.leaflet-popup-content .external-link {
+.leaflet-map .leaflet-popup-content .internal-link,
+.leaflet-map .leaflet-popup-content .external-link {
   color: var(--link-color);
   text-decoration: var(--link-decoration);
 }
 
-.leaflet-popup-content .internal-link:hover,
-.leaflet-popup-content .external-link:hover {
+.leaflet-map .leaflet-popup-content .internal-link:hover,
+.leaflet-map .leaflet-popup-content .external-link:hover {
   color: var(--link-color-hover);
   text-decoration: var(--link-decoration-hover);
 }
@@ -38,7 +36,7 @@
   width: auto;
 }
 
-.leaflet-container img.leaflet-tile {
+.leaflet-map.leaflet-container img.leaflet-tile {
   mix-blend-mode: normal;
 }
 
@@ -49,20 +47,9 @@
   visibility: visible;
 }
 
-.leaflet-marker-icon-label-hidden {
+.leaflet-map .leaflet-marker-icon-label-hidden {
   display: none;
 }
-
-.places-waypoint-marker-emoji {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  font-size: 18px;
-  line-height: 1;
-}
-
 
 .places-cluster-marker {
   background: transparent;
@@ -88,8 +75,7 @@
   transform: scale(1.1);
 }
 
-
-.leaflet-popup {
+.leaflet-map .leaflet-popup {
   touch-action: pan-x pan-y pinch-zoom;
 }
 
@@ -114,7 +100,7 @@
   color: var(--text-normal);
 }
 
-.leaflet-popup-close-button {
+.leaflet-map .leaflet-popup-close-button {
   touch-action: manipulation;
 }
 
@@ -127,14 +113,18 @@
   display: none;
 }
 
-.leaflet-tooltip.places-waypoint-label {
+.leaflet-map .leaflet-tooltip.places-waypoint-label {
   max-width: 180px;
   white-space: normal;
   overflow-wrap: anywhere;
   pointer-events: none;
 }
 
-.leaflet-tooltip.places-waypoint-label.places-marker-label-hidden {
+.leaflet-map .leaflet-tooltip.places-waypoint-label.places-marker-label-hidden {
   display: block;
   visibility: hidden;
+}
+
+.leaflet-map .places-tile-pixelated {
+  image-rendering: pixelated;
 }
